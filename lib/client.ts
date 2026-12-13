@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { Priority, Role, Status } from '@/shared/domain';
 
-export type User = { id: string; name: string; email: string; role: Role; active?: boolean };
+export type User = { id: string; name: string; email: string; role: Role; active?: boolean; readOnly?: boolean };
 export type Page<T> = { items: T[]; total: number; page: number; limit: number };
 export type Ticket = { id: number; title: string; category: string; status: Status; priority: Priority;
   requesterName: string; assigneeName: string | null; dueAt: string; createdAt: string; updatedAt: string; };

@@ -13,7 +13,12 @@ async function login(page: Page, role: string) {
 }
 
 test('employee creates a request, engineer resolves it, and employee receives the update', async ({ page, browser }) => {
+  const realtimeOrigin = process.env.NEXT_PUBLIC_REALTIME_ORIGIN;
+  const handshake = realtimeOrigin && page.waitForEvent('websocket', { predicate: socket =>
+    new URL(socket.url()).host === new URL(realtimeOrigin).host && socket.url().includes('/socket.io'),
+  });
   await login(page, 'employee');
+  if (handshake) await handshake;
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByText('Users')).toHaveCount(0);
   await page.getByRole('button', { name: 'New ticket' }).click();
   const summary = 'Browser workflow ' + randomUUID().slice(0, 8);

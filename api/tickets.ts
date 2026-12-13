@@ -87,7 +87,7 @@ export function ticketRoutes(db: Database, publish: Publish) {
       db.select({ id: users.id, name: users.name }).from(users).where(or(eq(users.id, ticket.requesterId), ticket.assigneeId ? eq(users.id, ticket.assigneeId) : undefined)),
       db.select({ id: comments.id, body: comments.body, internal: comments.internal, createdAt: comments.createdAt, author: users.name })
         .from(comments).innerJoin(users, eq(comments.authorId, users.id)).where(and(eq(comments.ticketId, ticket.id), employee ? eq(comments.internal, false) : undefined)).orderBy(asc(comments.createdAt)),
-      db.select(fileMetadata).from(attachments).where(eq(attachments.ticketId, ticket.id)).orderBy(asc(attachments.createdAt)),
+      req.actor.readOnly ? Promise.resolve([]) : db.select(fileMetadata).from(attachments).where(eq(attachments.ticketId, ticket.id)).orderBy(asc(attachments.createdAt)),
       db.select({ id: audit.id, action: audit.action, details: audit.details, createdAt: audit.createdAt, actor: users.name })
         .from(audit).leftJoin(users, eq(audit.actorId, users.id)).where(and(eq(audit.ticketId, ticket.id), employee ? eq(audit.internal, false) : undefined)).orderBy(desc(audit.id)),
     ]);
@@ -168,6 +168,7 @@ export function ticketRoutes(db: Database, publish: Publish) {
     res.status(201).json(item);
   });
   router.get('/:id/attachments/:attachmentId', async (req, res) => {
+    if (req.actor.readOnly) throw new HttpError(404, 'Attachment not found');
     const ticket = await readable(db, ticketId.parse(req.params.id), req.actor);
     const [file] = await db.select().from(attachments).where(and(eq(attachments.ticketId, ticket.id), eq(attachments.id, uuid.parse(req.params.attachmentId))));
     if (!file) throw new HttpError(404, 'Attachment not found');

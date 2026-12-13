@@ -1,3 +1,4 @@
+import { nextSlaRunAt } from '../api/sla';
 import { vi } from 'vitest';
 import { reportError } from '../api/http';
 import { describe, expect, it } from 'vitest';
@@ -37,4 +38,10 @@ it('logs driver codes without SQL or bound values', () => {
   } finally {
     logger.mockRestore();
   }
+});
+
+it('schedules future SLA deadlines and past-due retries in the next minute bucket', () => {
+  expect(nextSlaRunAt(120000, 1000)).toBe(180000);
+  expect(nextSlaRunAt(121000, 1000)).toBe(180000);
+  expect(nextSlaRunAt(50000, 100000)).toBe(120000);
 });

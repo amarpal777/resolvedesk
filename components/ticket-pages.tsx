@@ -10,14 +10,14 @@ import { Button } from './ui/button';
 import { Modal } from './ui/dialog';
 
 export function TicketsPage({ revision, reload, create, open, initialAssignment, initialSearch }: {
-  revision: number; reload: () => void; create: () => void; open: (id: number) => void; initialAssignment: string; initialSearch: string;
+  revision: number; reload: () => void; create?: () => void; open: (id: number) => void; initialAssignment: string; initialSearch: string;
 }) {
   const [filter, setFilter] = useState({ q: initialSearch, status: '', priority: '', category: '', assignment: initialAssignment, overdue: '', sort: 'updated', page: 1 });
   const result = useResource<Page<Ticket>>(query('/tickets', filter), revision);
   const update = (key: string, value: string) => setFilter(current => ({ ...current, [key]: value, page: 1 }));
   return <>
     <PageHeading title="Tickets" description="Search requests, prioritise work and follow each ticket to resolution."
-      action={<Button onClick={create}><Plus size={17} />New ticket</Button>} />
+      action={create && <Button onClick={create}><Plus size={17} />New ticket</Button>} />
     <section className="panel">
       <div className="filter-bar"><SearchField value={filter.q} onChange={value => update('q', value)} label="Search tickets" placeholder="Search by title or ticket ID" />
         <select aria-label="Status" value={filter.status} onChange={e => update('status', e.target.value)}><option value="">All statuses</option>{statuses.map(value => <option key={value} value={value}>{statusName[value]}</option>)}</select>
@@ -149,8 +149,8 @@ export function TicketDetail({ id, user, reload, revision }: { id: number; user:
             <div className="panel-body discussion">{ticket.comments.length ? ticket.comments.map(comment => <article className={comment.internal ? 'internal-note' : ''} key={comment.id}>
               <Avatar name={comment.author} /><div><div className="comment-meta"><strong>{comment.author}</strong>{comment.internal && <span>Internal note</span>}<small>{formatDate(comment.createdAt)}</small></div><p className="prose-text">{comment.body}</p></div>
             </article>) : <Empty title="No replies yet" detail="Start the conversation with an update or a question." />}
-              <form className="form-stack reply-form" onSubmit={addComment}><label>Reply<textarea name="body" rows={3} maxLength={15000} required placeholder="Write an update…" /></label>
-                <div className="form-actions">{staff && <label className="checkbox"><input type="checkbox" name="internal" value="true" />Internal note</label>}<Button disabled={posting}><Send size={15} />{posting ? 'Posting…' : 'Post reply'}</Button></div></form>
+              {!user.readOnly && <form className="form-stack reply-form" onSubmit={addComment}><label>Reply<textarea name="body" rows={3} maxLength={15000} required placeholder="Write an update…" /></label>
+                <div className="form-actions">{staff && <label className="checkbox"><input type="checkbox" name="internal" value="true" />Internal note</label>}<Button disabled={posting}><Send size={15} />{posting ? 'Posting…' : 'Post reply'}</Button></div></form>}
             </div>}
         </section>
       </div>
@@ -160,13 +160,13 @@ export function TicketDetail({ id, user, reload, revision }: { id: number; user:
           <div><dt>Priority</dt><dd><Badge value={ticket.priority} /></dd></div><div><dt>Created</dt><dd>{formatDate(ticket.createdAt)}</dd></div>
           <div><dt>Resolution deadline</dt><dd>{formatDate(ticket.dueAt)}</dd></div><div><dt>SLA status</dt><dd className={late ? 'form-error' : ''}>{ticket.resolvedAt ? (late ? 'Breached' : 'Met') : late ? 'Overdue' : 'On track'}</dd></div>
         </dl></section>
-        <section className="panel"><div className="panel-heading"><h2>Attachments</h2>
+        {!user.readOnly && <section className="panel"><div className="panel-heading"><h2>Attachments</h2>
           <label className="button button-secondary attach-button"><Paperclip size={15} />{uploading ? 'Uploading…' : 'Attach'}
             <input type="file" aria-label="Upload attachment" accept=".png,.jpg,.jpeg,.pdf,.txt" disabled={uploading} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; void attach(file); }} />
           </label></div>
           <div className="panel-body files">{ticket.attachments.length ? ticket.attachments.map(file => <a key={file.id} href={'/api/tickets/' + ticket.id + '/attachments/' + file.id}>
             <Download size={15} /><span>{file.name}</span><small>{Math.ceil(file.size / 1024)} KB</small></a>) : <p className="muted">No files attached.</p>}</div>
-        </section>
+        </section>}
       </div>
     </div>
     {editing && <TicketEditor ticket={ticket} revision={revision} close={() => setEditing(false)} saved={() => { setEditing(false); reload(); }} />}

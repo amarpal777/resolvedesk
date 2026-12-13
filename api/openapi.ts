@@ -32,7 +32,7 @@ export const spec = {
     securitySchemes: { session: { type: 'apiKey', in: 'cookie', name: 'rd_session' } },
     schemas: {
       Error: object({ error: field() }, ['error']),
-      User: object({ id: field(), name: field(), email: field(), role: { enum: ['admin', 'engineer', 'employee'] } }),
+      User: object({ id: field(), name: field(), email: field(), role: { enum: ['admin', 'engineer', 'employee'] }, readOnly: field('boolean') }),
       Ticket: object({ id: field('integer'), ...ticketFields, status: field(), requesterId: field(), assigneeId: { type: ['string', 'null'] }, dueAt: field(), resolvedAt: { type: ['string', 'null'] }, createdAt: field(), updatedAt: field() }),
       Page: object({ items: { type: 'array', items: { type: 'object' } }, total: field('integer'), page: field('integer'), limit: field('integer') }),
       Article: object({ id: field(), ...articleFields, authorId: field(), updatedAt: field() }),
@@ -41,6 +41,9 @@ export const spec = {
   paths: {
     '/health': { get: api('Check API liveness', { public: true, output: object({ status: field() }) }) },
     '/auth/login': { post: api('Create a cookie session', { public: true, body: object({ email: field(), password: field() }, ['email', 'password']), output: ref('User') }) },
+    '/auth/options': { get: api('Get available sign-in options', { public: true, output: object({ publicDemo: field('boolean') }) }) },
+    '/auth/demo': { post: api('Start a read-only session when the public demo is enabled', { public: true, body: object({}), output: ref('User') }) },
+    '/auth/realtime': { get: api('Get a short-lived Socket.IO handshake token', { output: object({ token: field() }) }) },
     '/auth/logout': { post: api('Revoke the active session', { public: true, status: 204 }) },
     '/auth/me': { get: api('Get the active user', { output: ref('User') }) },
     '/tickets': {

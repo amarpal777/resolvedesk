@@ -166,7 +166,7 @@ Ticket lists accept `q`, `status`, `priority`, `category`, `assignment`, `overdu
 
 - The API verifies the JWT signature, expiry, issuer and audience, then loads a live session and account from PostgreSQL. Logout, password changes, deactivation, and role changes revoke sessions. Passwords are salted and hashed with scrypt.
 - Employee ticket access is enforced by requester ownership in the API. Socket.IO authenticates the same cookie and broadcasts invalidation events to authorised rooms. The UI refreshes persisted data on receipt and periodically reconciles missed events.
-- Ticket updates, resolution history, and notifications commit together. Row locks serialize competing writes. The SLA worker checks deadlines every minute and records each escalation once in a transaction. BullMQ retries jobs with exponential backoff and retains recent failures. Escalations notify the assignee and active administrators.
+- Ticket updates, resolution history, and notifications commit together. Row locks serialize competing writes. The SLA worker queues deadline checks and reconciles outstanding tickets every minute by default. Each escalation is recorded once in a transaction. BullMQ retries jobs with exponential backoff and retains recent failures. Escalations notify the assignee and active administrators.
 - SLA deadlines use elapsed time from ticket creation. Reprioritising an active ticket or reopening a resolution applies the current target from the original creation time. Queue metrics use current status. Resolution analytics use timestamped resolutions in the chosen period, with engineer results credited to the staff member who recorded the resolution. Imported rows without a resolver fall back to their assignee.
 - Attachments use bounded multipart uploads, format checks, ticket-scoped access, and forced downloads. File bytes stay in PostgreSQL so metadata and ticket history commit with the upload. Workspace deployments can add malware scanning and object storage when volume or policy requires them.
 - Ticket and article search uses escaped PostgreSQL substring matching. Structured filters, time ranges, foreign keys, and stable pagination use indexed columns where applicable.
@@ -187,6 +187,8 @@ npm run test:e2e
 The API integration suite exercises role boundaries, ticket transitions, private notes, attachment access, SLA idempotence, knowledge publication, and session revocation. Playwright uses independent sessions to exercise employee and engineer collaboration, live updates, and administration navigation. GitHub Actions defines two jobs. One runs static checks, PostgreSQL-backed tests, the production build and Playwright. The other builds the Compose image and checks a seeded login and ticket query through the web proxy.
 
 ## Deployment
+
+For the low-cost split setup, see the [Vercel, Railway and Neon portfolio deployment guide](docs/portfolio-deployment.md).
 
 1. Run PostgreSQL and Redis on private networks. Persist Redis queue data and schedule PostgreSQL backups. Run migrations as a release step before starting the API.
 2. Use a TLS reverse proxy with WebSocket upgrade support. Set `WEB_ORIGIN` to the exact public HTTPS origin, `COOKIE_SECURE=true`, and supply a fresh `JWT_SECRET` through your secret manager. Set the internal `API_ORIGIN` when building Next.js. Leave `TRUST_PROXY_HOPS=0` unless the API is reachable only through trusted proxies that overwrite incoming forwarding headers and the configured hop count matches the deployed path.

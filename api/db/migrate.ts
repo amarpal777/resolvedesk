@@ -2,8 +2,9 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { connect } from './index';
 import { reportError } from '../http';
 
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required');
-const { db, pool } = connect(process.env.DATABASE_URL);
+const databaseUrl = process.env.DATABASE_MIGRATION_URL || process.env.DATABASE_URL;
+if (!databaseUrl) throw new Error('DATABASE_MIGRATION_URL or DATABASE_URL is required');
+const { db, pool } = connect(databaseUrl);
 try {
   await migrate(db, { migrationsFolder: 'drizzle' });
 } catch (error) {

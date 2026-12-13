@@ -4,12 +4,13 @@ import request from 'supertest';
 import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { makeApp } from '../api/app';
-import { hashPassword } from '../api/auth';
+import { authenticate, hashPassword, sessionCookie } from '../api/auth';
 import { connect } from '../api/db';
 import { notifications, tickets, users } from '../api/db/schema';
-import { sweepSla } from '../api/sla';
+import { startSlaWorker, sweepSla } from '../api/sla';
 
 const url = process.env.TEST_DATABASE_URL;
+const redisTestUrl = process.env.TEST_REDIS_URL;
 const appUrl = process.env.DATABASE_URL;
 if (url && appUrl && decodeURIComponent(new URL(url).pathname) === decodeURIComponent(new URL(appUrl).pathname)) {
   throw new Error('Use a disposable integration database with a different name from the application database.');
@@ -156,5 +157,59 @@ describe.skipIf(!testDb)('PostgreSQL backed service desk', () => {
     expect(detail.assigneeId).toBeNull();
     const { body: log } = await admin.get('/api/audit?q=user.updated').expect(200);
     expect(log.total).toBe(3);
+  });
+  it('limits the hosted demo to public seed data and issues a scoped realtime credential', async () => {
+    const publicEmail = 'employee@resolvedesk.test';
+    const { body: user } = await admin.post('/api/users').send({
+      name: 'Demo Visitor', email: publicEmail, password, role: 'employee',
+    }).expect(201);
+    const regular = request.agent(app);
+    await regular.post('/api/auth/login').send({ email: publicEmail, password }).expect(200);
+    const { body: ticket } = await regular.post('/api/tickets').send({
+      title: 'Seeded demo ticket', description: 'A fictional example for the public viewer.', category: 'Other',
+    }).expect(201);
+    const path = '/api/tickets/' + ticket.id;
+    const { body: file } = await regular.post(path + '/attachments')
+      .attach('file', Buffer.from('Private attachment'), 'private.txt').expect(201);
+    await admin.post(path + '/comments').send({ body: 'Private support note', internal: true }).expect(201);
+    await request(app).post('/api/auth/demo').send({}).expect(404);
+
+    const hosted = makeApp(db, { secret, origin, secure: true, publicDemo: true });
+    await request(hosted).post('/api/auth/demo').set('Origin', 'https://example.org').send({}).expect(403);
+    const login = await request(hosted).post('/api/auth/demo').set('Origin', origin).send({}).expect(200);
+    expect(login.body).toMatchObject({ id: user.id, role: 'employee', readOnly: true });
+    const cookieHeader = login.headers['set-cookie'][0];
+    expect(cookieHeader).toMatch(/Max-Age=1800.*HttpOnly; Secure; SameSite=Lax/i);
+    const cookie = cookieHeader.split(';')[0];
+    const { body: detail } = await request(hosted).get(path).set('Cookie', cookie).expect(200);
+    expect(detail.comments).toEqual([]);
+    expect(detail.attachments).toEqual([]);
+    await request(hosted).get(path + '/attachments/' + file.id).set('Cookie', cookie).expect(404);
+    await request(hosted).get('/api/users').set('Cookie', cookie).expect(403);
+    await request(hosted).post(path + '/comments').set('Cookie', cookie).send({ body: 'Public edit' }).expect(403);
+    await request(hosted).get('/api/auth/me').set('Cookie', cookie).expect(200);
+    await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
+
+    const issued = await request(hosted).get('/api/auth/realtime').set('Cookie', cookie).expect(200);
+    expect(issued.headers['cache-control']).toBe('no-store');
+    const socketToken = issued.body.token;
+    await request(hosted).get('/api/auth/me').set('Cookie', sessionCookie + '=' + socketToken).expect(401);
+    expect(await authenticate(db, socketToken, { secret, publicDemo: true }, 'realtime')).toMatchObject({ id: user.id, readOnly: true });
+    await request(hosted).post('/api/auth/logout').set('Cookie', cookie).expect(204);
+    expect(await authenticate(db, socketToken, { secret, publicDemo: true }, 'realtime')).toBeNull();
+  });
+
+  it.skipIf(!redisTestUrl)('reconciles overdue deadlines on startup with a slower periodic interval', async () => {
+    const { body: ticket } = await admin.post('/api/tickets').send({
+      title: 'Overdue incident for background worker', description: 'Created by the integration run.', category: 'Network',
+    }).expect(201);
+    await db.update(tickets).set({ dueAt: new Date(Date.now() - 5000) }).where(eq(tickets.id, ticket.id));
+    const worker = await startSlaWorker(redisTestUrl!, db, () => {}, 30);
+    try {
+      await expect.poll(async () => (await db.select({ escalatedAt: tickets.escalatedAt })
+        .from(tickets).where(eq(tickets.id, ticket.id)))[0].escalatedAt, { timeout: 8000 }).toBeInstanceOf(Date);
+    } finally {
+      await worker.close();
+    }
   });
 });

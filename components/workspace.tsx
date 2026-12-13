@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ArrowRight, BarChart3, Bell, BookOpen, ChevronDown, ChevronsUpDown, ClipboardList, Command, LifeBuoy, LogOut, Menu, Moon, Search, Settings2, ShieldCheck, Sun, Ticket as TicketIcon, Users, X } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { io } from 'socket.io-client';
@@ -34,12 +34,12 @@ function Brand() {
 function Login({ onLogin }: { onLogin: (user: User) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const options = useResource<{ publicDemo: boolean }>('/auth/options');
+  async function signIn(path: '/auth/login' | '/auth/demo', body: Record<string, unknown> = {}) {
     setBusy(true);
     setError('');
     try {
-      const user = await api<User>('/auth/login', { method: 'POST', body: Object.fromEntries(new FormData(event.currentTarget)) });
+      const user = await api<User>(path, { method: 'POST', body });
       onLogin(user);
     } catch (error) { setError(message(error)); } finally { setBusy(false); }
   }
@@ -51,16 +51,20 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
     </section>
     <section className="login-side"><div className="login-card">
       <span className="metric-icon tone-green"><ShieldCheck size={20} /></span><h2>Sign in</h2><p>Use your work account to access the service desk.</p>
-      <form className="form-stack" onSubmit={signIn}>
+      <form className="form-stack" onSubmit={event => {
+        event.preventDefault();
+        void signIn('/auth/login', Object.fromEntries(new FormData(event.currentTarget)));
+      }}>
         <label>Work email<input name="email" type="email" autoComplete="username" placeholder="you@company.com" maxLength={254} required /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" placeholder="Enter your password" maxLength={128} required /></label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <Button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} /></Button>
+        {options?.data?.publicDemo && <Button type="button" variant="secondary" disabled={busy} onClick={() => void signIn('/auth/demo')}>Explore read-only demo</Button>}
       </form>
     </div></section>
   </main>;
 }
-function Notices({ revision, reload, close, open }: { revision: number; reload: () => void; close: () => void; open: (id: number) => void }) {
+function Notices({ revision, reload, close, open, readOnly }: { revision: number; reload: () => void; close: () => void; open: (id: number) => void; readOnly: boolean }) {
   const resource = useResource<{ items: Notice[]; unread: number }>('/notifications', revision);
   const [busy, setBusy] = useState(false);
   async function mark(id?: string) {
@@ -74,9 +78,9 @@ function Notices({ revision, reload, close, open }: { revision: number; reload: 
   }
   return <Modal title="Notifications" description="Updates on tickets you follow." onClose={close}>
     {resource?.error ? <ErrorState error={resource.error} retry={reload} /> : !resource?.data ? <Skeleton /> :
-      resource.data.items.length ? <><div className="notification-actions"><Button variant="secondary" disabled={busy || !resource.data.unread} onClick={() => void mark()}>Mark all read</Button></div>
+      resource.data.items.length ? <>{!readOnly && <div className="notification-actions"><Button variant="secondary" disabled={busy || !resource.data.unread} onClick={() => void mark()}>Mark all read</Button></div>}
         <div className="notification-list">{resource.data.items.map(item => <button disabled={busy} key={item.id} onClick={async () => {
-          if (!item.readAt && !await mark(item.id)) return;
+          if (!readOnly && !item.readAt && !await mark(item.id)) return;
           open(item.ticketId);
           close();
         }}>
@@ -93,6 +97,7 @@ function Desk({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [keyword, setKeyword] = useState('');
   const { resolvedTheme, setTheme } = useTheme();
   const reload = useCallback(() => setRevision(value => value + 1), []);
+  const readOnly = Boolean(user.readOnly);
   const settings = useResource<Settings>('/settings', revision);
   const notices = useResource<{ unread: number }>('/notifications', revision);
   useEffect(() => {
@@ -106,15 +111,31 @@ function Desk({ user, onLogout }: { user: User; onLogout: () => void }) {
     return () => { window.removeEventListener('hashchange', sync); window.removeEventListener('keydown', key); };
   }, []);
   useEffect(() => {
-    const socket = io({ addTrailingSlash: false, transports: ['websocket', 'polling'], tryAllTransports: true });
+    const origin = process.env.NEXT_PUBLIC_REALTIME_ORIGIN;
+    const connection = { addTrailingSlash: false, transports: ['websocket', 'polling'], tryAllTransports: true };
+    const controller = new AbortController();
+    const socket = origin ? io(origin, {
+      ...connection,
+      auth: submit => {
+        void api<{ token: string }>('/auth/realtime', { signal: controller.signal })
+          .then(result => { if (!controller.signal.aborted) submit({ token: result.token }); })
+          .catch(() => { if (!controller.signal.aborted) submit({ token: '' }); });
+      },
+    }) : io(connection);
     socket.on('connect', reload);
     socket.on('ticket:updated', reload);
     socket.on('notifications:updated', reload);
-    const timer = window.setInterval(reload, 60_000);
-    const focus = () => reload();
+    socket.on('disconnect', reason => { if (reason === 'io server disconnect') reload(); });
+    const focus = () => {
+      reload();
+      if (!socket.active && !socket.connected) socket.connect();
+    };
+    const timer = window.setInterval(() => {
+      if (!document.hidden && (!readOnly || !socket.connected)) focus();
+    }, 60_000);
     window.addEventListener('focus', focus);
-    return () => { socket.close(); window.clearInterval(timer); window.removeEventListener('focus', focus); };
-  }, [reload]);
+    return () => { controller.abort(); socket.close(); window.clearInterval(timer); window.removeEventListener('focus', focus); };
+  }, [readOnly, reload]);
   const sessionExpired = settings?.error instanceof ApiError && settings.error.status === 401;
   useEffect(() => { if (sessionExpired) onLogout(); }, [sessionExpired, onLogout]);
 
@@ -127,7 +148,7 @@ function Desk({ user, onLogout }: { user: User; onLogout: () => void }) {
   const label = [...nav, ...(admin ? management : [])].find(item => item.id === section)?.label ?? 'Overview';
   const openTicket = (id: number) => go('tickets/' + id);
   const openArticle = (id: string) => go('knowledge/' + id);
-  const openNew = () => setModal('new');
+  const openNew = readOnly ? undefined : () => setModal('new');
   const close = () => setModal(undefined);
   const refresh = { revision, reload };
   let content: ReactNode;
@@ -183,10 +204,12 @@ function Desk({ user, onLogout }: { user: User; onLogout: () => void }) {
           <button className="header-account" aria-label="Open account" onClick={() => setModal('account')}><Avatar name={user.name} color={0} /><ChevronDown size={13} /></button>
         </div>
       </header>
-      <main className="main-content" id="workspace-main" tabIndex={-1}>{content}</main>
+      <main className="main-content" id="workspace-main" tabIndex={-1}>
+        {readOnly && <p className="demo-banner">Public demo · read-only access</p>}{content}
+      </main>
     </div>
     {modal === 'new' && <NewTicket close={close} created={id => { close(); reload(); openTicket(id); }} />}
-    {modal === 'notifications' && <Notices {...refresh} close={close} open={openTicket} />}
+    {modal === 'notifications' && <Notices {...refresh} close={close} open={openTicket} readOnly={readOnly} />}
     {modal === 'search' && <Modal title="Search tickets" description="Find a request by its title, description or ticket ID." onClose={close}>
       <form className="form-stack" onSubmit={event => { event.preventDefault(); go('tickets?' + new URLSearchParams({ q: keyword.trim() })); close(); }}>
         <label>Search term<input type="search" value={keyword} onChange={e => setKeyword(e.target.value)} maxLength={180} placeholder="e.g. VPN or RD-0021" required /></label>

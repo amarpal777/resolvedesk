@@ -3,8 +3,8 @@ import { ZodError, z } from 'zod';
 import { MulterError } from 'multer';
 import type { Role } from '../shared/domain';
 
-export type Actor = { id: string; name: string; email: string; role: Role };
-export type Session = Actor & { sessionId: string };
+export type Actor = { id: string; name: string; email: string; role: Role; readOnly: boolean };
+export type Session = Actor & { sessionId: string; expiresAt: Date };
 declare module 'express-serve-static-core' {
   interface Request { actor: Session }
 }

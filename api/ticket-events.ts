@@ -1,10 +1,11 @@
+import { terminalStatuses } from '../shared/domain';
 import { inArray } from 'drizzle-orm';
 import type { Transaction } from './db';
 import { audit, notifications, users } from './db/schema';
 import type { tickets } from './db/schema';
 
 type Ticket = typeof tickets.$inferSelect;
-export type TicketEvent = { ticketId: number; requesterId: string; internal: boolean; recipients: string[] };
+export type TicketEvent = { ticketId: number; requesterId: string; internal: boolean; recipients: string[]; deadline?: number };
 export type Publish = (event: TicketEvent) => void;
 
 export async function recordTicketEvent(tx: Transaction, ticket: Ticket, event: {
@@ -19,5 +20,8 @@ export async function recordTicketEvent(tx: Transaction, ticket: Ticket, event: 
       .filter(user => user.active && (!event.internal || user.role !== 'employee')).map(user => user.id)
     : [];
   if (recipients.length) await tx.insert(notifications).values(recipients.map(userId => ({ userId, ticketId: ticket.id, message: event.message, internal: event.internal })));
-  return { ticketId: ticket.id, requesterId: ticket.requesterId, internal: event.internal ?? false, recipients };
+  const schedulesDeadline = (event.action === 'ticket.created' || event.action === 'ticket.updated')
+    && !ticket.escalatedAt && !terminalStatuses.includes(ticket.status);
+  return { ticketId: ticket.id, requesterId: ticket.requesterId, internal: event.internal ?? false, recipients,
+    deadline: schedulesDeadline ? ticket.dueAt.getTime() : undefined };
 }

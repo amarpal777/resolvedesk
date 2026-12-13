@@ -10,12 +10,20 @@ import { startSlaWorker } from './sla';
 import type { Publish } from './ticket-events';
 
 const config = z.object({
-  DATABASE_URL: z.url(), REDIS_URL: z.url(), JWT_SECRET: z.string().min(32), WEB_ORIGIN: z.url(),
+  DATABASE_URL: z.url(), REDIS_URL: z.url(), JWT_SECRET: z.string().min(32), WEB_ORIGIN: z.url().refine(value => /^https?:/.test(value) && new URL(value).origin === value, 'Use an exact HTTP(S) origin without a trailing slash'),
   API_HOST: z.string().min(1).default('127.0.0.1'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  PUBLIC_DEMO_MODE: z.enum(['true', 'false']).default('false'),
+  SLA_RECONCILE_MINUTES: z.coerce.number().int().min(1).max(60).default(1),
   COOKIE_SECURE: z.enum(['true', 'false']).default('true'),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-}).parse(process.env);
+}).parse({ ...process.env, API_PORT: process.env.API_PORT ?? process.env.PORT });
+
+if (config.WEB_ORIGIN.startsWith('https:') && config.COOKIE_SECURE !== 'true') {
+  throw new Error('Secure cookies are required for an HTTPS web origin');
+}
+
+const identity = { secret: config.JWT_SECRET, publicDemo: config.PUBLIC_DEMO_MODE === 'true' };
 async function start() {
   const { db, pool } = connect(config.DATABASE_URL);
   await pool.query('select 1');
@@ -26,11 +34,17 @@ async function start() {
     if (!event.internal) rooms.push('user:' + event.requesterId);
     io.to(rooms).emit('ticket:updated', { id: event.ticketId });
     if (event.recipients.length) io.to(event.recipients.map(id => 'user:' + id)).emit('notifications:updated');
+    if (event.deadline !== undefined) {
+      void sla.schedule(event.deadline).catch(error => reportError('SLA deadline scheduling failed', error));
+    }
   };
   const revoke = (id: string, sessionId?: string) => io.in(sessionId ? 'session:' + sessionId : 'user:' + id).disconnectSockets(true);
   io.use(async (socket, next) => {
     try {
-      const actor = await authenticate(db, socketToken(socket.handshake.headers.cookie), config.JWT_SECRET);
+      const token: unknown = socket.handshake.auth.token;
+      const actor = token === undefined
+        ? await authenticate(db, socketToken(socket.handshake.headers.cookie), identity)
+        : await authenticate(db, token, identity, 'realtime');
       if (!actor) return next(new Error('Authentication required'));
       socket.data.actor = actor;
       next();
@@ -46,22 +60,22 @@ async function start() {
     const expiry = setTimeout(() => socket.disconnect(true), actor.expiresAt.getTime() - Date.now());
     socket.on('disconnect', () => clearTimeout(expiry));
   });
-  const app = makeApp(db, { secret: config.JWT_SECRET, origin: config.WEB_ORIGIN, secure: config.COOKIE_SECURE === 'true', trustProxy: config.TRUST_PROXY_HOPS }, publish, revoke);
+  const app = makeApp(db, { ...identity, origin: config.WEB_ORIGIN, secure: config.COOKIE_SECURE === 'true', trustProxy: config.TRUST_PROXY_HOPS }, publish, revoke);
   const server = createServer(app);
   io.attach(server);
-  const stopWorker = await startSlaWorker(config.REDIS_URL, db, publish);
+  const sla = await startSlaWorker(config.REDIS_URL, db, publish, config.SLA_RECONCILE_MINUTES);
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(config.API_PORT, config.API_HOST, resolve);
     });
   } catch (error) {
-    await stopWorker();
+    await sla.close();
     throw error;
   }
   console.log('ResolveDesk API listening on port ' + config.API_PORT);
   async function shutdown() {
-    await stopWorker();
+    await sla.close();
     await io.close();
     await pool.end();
   }

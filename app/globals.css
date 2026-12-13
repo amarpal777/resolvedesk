@@ -318,3 +318,5 @@ tr:hover td { background: var(--surface-soft); }
   .chart-legend { gap: 5px; }
   .panel-heading { padding-inline: 12px; }
 }
+
+.demo-banner { color: var(--muted); font-size: 12px; margin-bottom: 12px; }

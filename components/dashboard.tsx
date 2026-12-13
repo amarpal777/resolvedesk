@@ -60,7 +60,7 @@ function Distribution({ data }: { data: Analytics }) {
 
 export function Dashboard({ user, revision, reload, openTicket, create, analyticsOnly = false }: {
   user: User; revision: number; reload: () => void; openTicket: (id: number) => void;
-  create: () => void; analyticsOnly?: boolean;
+  create?: () => void; analyticsOnly?: boolean;
 }) {
   const [days, setDays] = useState(14);
   const employee = user.role === 'employee';
@@ -72,7 +72,7 @@ export function Dashboard({ user, revision, reload, openTicket, create, analytic
       description={analyticsOnly ? 'Measure queue activity, SLA performance and resolution times.' : employee ? 'Track your requests and get help from the service desk.' : 'Monitor ticket activity, service levels and your support queue.'}
       action={<div className="heading-actions"><label className="date-select"><CalendarDays size={16} /><select aria-label="Reporting period" value={days} onChange={e => setDays(Number(e.target.value))}>
         {[7, 14, 30, 90].map(value => <option key={value} value={value}>Last {value} days</option>)}
-      </select><ChevronDown size={14} /></label>{!analyticsOnly && <Button onClick={create}><Plus size={17} />New ticket</Button>}</div>} />
+      </select><ChevronDown size={14} /></label>{!analyticsOnly && create && <Button onClick={create}><Plus size={17} />New ticket</Button>}</div>} />
     {resource?.error ? <ErrorState error={resource.error} retry={reload} /> : !data ? <section className="panel"><Skeleton rows={5} /></section> : <>
       <Metrics data={data} employee={employee} days={days} />
       {user.role === 'engineer' && !analyticsOnly && <a className="engineer-shortcut" href="#tickets?assignment=mine"><Inbox size={17} /> Open my assigned queue <ArrowRight size={15} /></a>}

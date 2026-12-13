@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import swagger from 'swagger-ui-express';
-import { authenticate, authRoutes } from './auth';
+import { authenticate, authRoutes, realtimeToken, sessionCookie, type AuthConfig } from './auth';
 import type { Database } from './db';
 import { handleError, HttpError } from './http';
 import { operationRoutes } from './operations';
@@ -12,7 +12,7 @@ import { ticketRoutes } from './tickets';
 import type { Publish } from './ticket-events';
 import { spec } from './openapi';
 
-export function makeApp(db: Database, config: { secret: string; origin: string; secure: boolean; trustProxy?: number },
+export function makeApp(db: Database, config: AuthConfig & { origin: string },
   publish: Publish = () => {}, revoke: (id: string, sessionId?: string) => void = () => {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -40,17 +40,19 @@ export function makeApp(db: Database, config: { secret: string; origin: string; 
     next();
   });
   app.use('/api', express.json({ limit: '64kb' }));
-  app.use('/api/auth', authRoutes(db, config.secret, config.secure, revoke, config.trustProxy ?? 0));
+  app.use('/api/auth', authRoutes(db, config, revoke));
   app.use('/api', async (req, _res, next) => {
-    const actor = await authenticate(db, req.cookies.rd_session, config.secret);
+    const actor = await authenticate(db, req.cookies[sessionCookie], config);
     if (!actor) throw new HttpError(401, 'Sign in to continue');
+    if (actor.readOnly && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) throw new HttpError(403, 'Public demo access is read-only');
     req.actor = actor;
     next();
   });
   app.get('/api/auth/me', (req, res) => {
-    const { id, name, email, role } = req.actor;
-    res.json({ id, name, email, role });
+    const { id, name, email, role, readOnly } = req.actor;
+    res.json({ id, name, email, role, readOnly });
   });
+  app.get('/api/auth/realtime', (req, res) => res.json({ token: realtimeToken(req.actor, config.secret) }));
   app.use('/api/tickets', ticketRoutes(db, publish));
   app.use('/api', operationRoutes(db, revoke));
   app.use((_req, _res, next) => next(new HttpError(404, 'Endpoint not found')));
