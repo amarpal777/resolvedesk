@@ -1,0 +1,27 @@
+# Docker needs only the runtime sources, migrations and build configuration.
+**
+!package.json
+!package-lock.json
+!.npmrc
+!tsconfig.json
+!next-env.d.ts
+!next.config.mjs
+!postcss.config.mjs
+!app/
+!app/**
+!api/
+!api/**
+!components/
+!components/**
+!lib/
+!lib/**
+!shared/
+!shared/**
+!drizzle/
+!drizzle/**
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

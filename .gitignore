@@ -1,0 +1,45 @@
+# Installed dependencies and package-manager caches
+/node_modules/
+/.npm/
+.pnpm-store/
+.yarn/install-state.gz
+
+# Build and test output
+/.next/
+/out/
+/dist/
+/coverage/
+/playwright-report/
+/playwright/.auth/
+/playwright/.cache/
+/test-results/
+*.tsbuildinfo
+*.log
+
+# Local configuration, credentials and service state
+.env
+.env.*
+!.env.example
+.envrc
+/.local/
+/.pgdata/
+/redis-data/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.kdbx
+*.dump
+*.backup
+*.rdb
+id_rsa
+id_ed25519
+
+# Editor and operating system files
+/.idea/
+/.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini
