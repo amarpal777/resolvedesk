@@ -20,7 +20,7 @@ Use one Render Free Docker web service for Express, Socket.IO and the BullMQ wor
    | `SLA_REDIS_LOW_POLLING` | `true` |
    | `PUBLIC_DEMO_MODE` | `true` for the public demo |
 
-4. In the existing Vercel Hobby project, set `API_ORIGIN` and `NEXT_PUBLIC_REALTIME_ORIGIN` to the Render HTTPS origin in the Production environment, then deploy. The frontend-origin cookie and same-origin REST rewrite bind sessions to the Vercel host. Socket.IO connects directly to Render with a short-lived session token. Follow the workflow checks in step 4 of the Vercel section below using the Render origin.
+4. In the existing Vercel Hobby project, set `API_ORIGIN` and `NEXT_PUBLIC_REALTIME_ORIGIN` to the Render HTTPS origin in the Production environment, then deploy. The checked-in Vercel config selects Next.js and excludes the Render backend sources from the Vercel upload. The frontend-origin cookie and same-origin REST rewrite bind sessions to the Vercel host. Socket.IO connects directly to Render with a short-lived session token. Follow the workflow checks in step 4 of the Vercel section below using the Render origin.
 
 Render sleeps after 15 minutes without inbound traffic and takes about a minute to wake. The worker pauses with the API, so overdue alerts can be delayed until startup reconciliation. Visitors cannot schedule work in Redis. A shared HTTP request limit and limits on realtime handshakes and concurrent sockets protect the single demo instance. Anonymous visitors can still consume hosting bandwidth or keep the database active through genuine use. Monitor provider quotas and turn off `PUBLIC_DEMO_MODE` to revoke anonymous sessions if needed. External keep-alive requests are unnecessary.
 
