@@ -28,7 +28,8 @@ export async function sweepSla(db: Database, publish: Publish, now = new Date())
 }
 
 const minute = 60_000;
-const demoBlockSeconds = 30;
+const demoBlockSeconds = 150;
+const demoStalledInterval = 120_000;
 
 class LowPollingWorker extends Worker {
   protected override getBlockTimeout(blockUntil: number) {
@@ -68,7 +69,7 @@ export async function startSlaWorker(redisUrl: string, db: Database, publish: Pu
       .where(and(isNull(tickets.escalatedAt), notInArray(tickets.status, terminalStatuses)))
       .orderBy(asc(tickets.dueAt)).limit(1);
     if (next) await schedule(next.dueAt.getTime());
-  }, { connection, autorun: false, ...(lowPolling && { drainDelay: demoBlockSeconds }) });
+  }, { connection, autorun: false, ...(lowPolling && { drainDelay: demoBlockSeconds, stalledInterval: demoStalledInterval }) });
   worker.on('failed', (job, error) => reportError('SLA job failed', error, { jobId: job?.id, attempts: job?.attemptsMade }));
   worker.on('error', error => reportError('SLA worker connection failed', error));
   try {
