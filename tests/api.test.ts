@@ -199,12 +199,12 @@ describe.skipIf(!testDb)('PostgreSQL backed service desk', () => {
     expect(await authenticate(db, socketToken, { secret, publicDemo: true }, 'realtime')).toBeNull();
   });
 
-  it.skipIf(!redisTestUrl)('reconciles overdue deadlines on startup with a slower periodic interval', async () => {
+  it.skipIf(!redisTestUrl).each([false, true])('reconciles overdue deadlines on startup (low polling: %s)', async lowPolling => {
     const { body: ticket } = await admin.post('/api/tickets').send({
       title: 'Overdue incident for background worker', description: 'Created by the integration run.', category: 'Network',
     }).expect(201);
     await db.update(tickets).set({ dueAt: new Date(Date.now() - 5000) }).where(eq(tickets.id, ticket.id));
-    const worker = await startSlaWorker(redisTestUrl!, db, () => {}, 30);
+    const worker = await startSlaWorker(redisTestUrl!, db, () => {}, 30, lowPolling);
     try {
       await expect.poll(async () => (await db.select({ escalatedAt: tickets.escalatedAt })
         .from(tickets).where(eq(tickets.id, ticket.id)))[0].escalatedAt, { timeout: 8000 }).toBeInstanceOf(Date);

@@ -15,6 +15,7 @@ const config = z.object({
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   PUBLIC_DEMO_MODE: z.enum(['true', 'false']).default('false'),
   SLA_RECONCILE_MINUTES: z.coerce.number().int().min(1).max(60).default(1),
+  SLA_REDIS_LOW_POLLING: z.enum(['true', 'false']).default('false'),
   COOKIE_SECURE: z.enum(['true', 'false']).default('true'),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
 }).parse({ ...process.env, API_PORT: process.env.API_PORT ?? process.env.PORT });
@@ -27,8 +28,21 @@ const identity = { secret: config.JWT_SECRET, publicDemo: config.PUBLIC_DEMO_MOD
 async function start() {
   const { db, pool } = connect(config.DATABASE_URL);
   await pool.query('select 1');
+  let socketWindow = 0;
+  let socketAttempts = 0;
   const io = new Server({ addTrailingSlash: false, cors: { origin: config.WEB_ORIGIN, credentials: true },
-    allowRequest: (req, accept) => accept(null, !req.headers.origin || req.headers.origin === config.WEB_ORIGIN) });
+    allowRequest: (req, accept) => {
+      if (req.headers.origin && req.headers.origin !== config.WEB_ORIGIN) return accept(null, false);
+      if (!identity.publicDemo) return accept(null, true);
+      const window = Math.floor(Date.now() / 60_000);
+      if (window !== socketWindow) {
+        socketWindow = window;
+        socketAttempts = 0;
+      }
+      if (socketAttempts >= 120 || io.engine.clientsCount >= 64) return accept('The public demo is busy', false);
+      socketAttempts += 1;
+      return accept(null, true);
+    } });
   const publish: Publish = event => {
     const rooms = ['staff'];
     if (!event.internal) rooms.push('user:' + event.requesterId);
@@ -63,7 +77,7 @@ async function start() {
   const app = makeApp(db, { ...identity, origin: config.WEB_ORIGIN, secure: config.COOKIE_SECURE === 'true', trustProxy: config.TRUST_PROXY_HOPS }, publish, revoke);
   const server = createServer(app);
   io.attach(server);
-  const sla = await startSlaWorker(config.REDIS_URL, db, publish, config.SLA_RECONCILE_MINUTES);
+  const sla = await startSlaWorker(config.REDIS_URL, db, publish, config.SLA_RECONCILE_MINUTES, config.SLA_REDIS_LOW_POLLING === 'true');
   try {
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);

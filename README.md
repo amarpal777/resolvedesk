@@ -188,6 +188,8 @@ The API integration suite exercises role boundaries, ticket transitions, private
 
 ## Deployment
 
+The [Render Free portfolio setup](docs/portfolio-deployment.md#render-free-portfolio-demo) uses Vercel Hobby, Neon Free and Upstash Redis Free. Render sleeps after 15 minutes without inbound traffic. A cold start can take about a minute, and the SLA worker reconciles overdue tickets on startup. Upstash stops accepting commands after the monthly Free allowance is used. The public demo permits read-only access to fictional employee data and limits HTTP and realtime traffic. Use the Docker deployment for continuous background processing.
+
 For the low-cost split setup, see the [Vercel, Railway and Neon portfolio deployment guide](docs/portfolio-deployment.md).
 
 1. Run PostgreSQL and Redis on private networks. Persist Redis queue data and schedule PostgreSQL backups. Run migrations as a release step before starting the API.

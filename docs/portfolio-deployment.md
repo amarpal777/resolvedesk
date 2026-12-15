@@ -1,5 +1,33 @@
 # Portfolio deployment
 
+## Render Free portfolio demo
+
+Use one Render Free Docker web service for Express, Socket.IO and the BullMQ worker. Reuse the dedicated Neon Free database for tickets, sessions and attachments, and the existing Vercel Hobby project for the frontend. Use a dedicated Upstash Redis Free database in a single region close to Render. Keep eviction disabled and use the native `rediss://` TLS URL.
+
+1. In Render, create a **Web Service** from the repository root. Select **Docker**, `./Dockerfile.api`, the **Free** instance type, one replica and `/api/health` as the health check path. Leave `API_PORT` unset and use Render's injected `PORT`. Use a workspace without a payment method so excess bandwidth suspends the service and excess build minutes block builds. [Render Free](https://render.com/docs/free) · [Render Docker](https://render.com/docs/docker)
+2. Confirm the existing Neon database is dedicated to fictional data. Use its pooled TLS URL as `DATABASE_URL`. Run `node --env-file=.env.portfolio --import tsx api/db/migrate.ts` from a trusted workstation with the direct TLS URL in the ignored environment file. Seed only an empty database using `node --env-file=.env.portfolio --import tsx api/db/seed.ts` with an independent private `DEMO_PASSWORD` in that file. Keep the migration credentials off Render.
+3. Set the Render variables below in the service's environment settings. Keep the Upstash account without a payment method. Adding one converts its free resources to usage-based billing. [Upstash Redis integration](https://upstash.com/docs/redis/integrations/bullmq) · [Upstash billing](https://upstash.com/docs/redis/howto/upgrade-database)
+
+   | Render variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | Existing Neon pooled TLS URL |
+   | `REDIS_URL` | Dedicated Upstash native TLS URL |
+   | `JWT_SECRET` | Independent random secret of at least 32 characters |
+   | `WEB_ORIGIN` | Exact existing Vercel production origin without a trailing slash |
+   | `COOKIE_SECURE` | `true` |
+   | `TRUST_PROXY_HOPS` | `0` for coarse API rate limits behind the proxy |
+   | `SLA_RECONCILE_MINUTES` | `30` |
+   | `SLA_REDIS_LOW_POLLING` | `true` |
+   | `PUBLIC_DEMO_MODE` | `true` for the public demo |
+
+4. In the existing Vercel Hobby project, set `API_ORIGIN` and `NEXT_PUBLIC_REALTIME_ORIGIN` to the Render HTTPS origin in the Production environment, then deploy. The frontend-origin cookie and same-origin REST rewrite bind sessions to the Vercel host. Socket.IO connects directly to Render with a short-lived session token. Follow the workflow checks in step 4 of the Vercel section below using the Render origin.
+
+Render sleeps after 15 minutes without inbound traffic and takes about a minute to wake. The worker pauses with the API, so overdue alerts can be delayed until startup reconciliation. Visitors cannot schedule work in Redis. A shared HTTP request limit and limits on realtime handshakes and concurrent sockets protect the single demo instance. Anonymous visitors can still consume hosting bandwidth or keep the database active through genuine use. Monitor provider quotas and turn off `PUBLIC_DEMO_MODE` to revoke anonymous sessions if needed. External keep-alive requests are unnecessary.
+
+Low polling retains BullMQ's queue markers, watchdog, retries and stalled-job checks while extending empty blocking waits up to 30 seconds. A continuously awake idle worker under stable network conditions can issue roughly 268,000 client commands in a 31-day month at that cadence, before job processing, restarts and retries. This is an estimate. Check Upstash's metered command count before opening the demo to public traffic. On Free, the limit is 500,000 commands per month and once it is reached Redis returns errors. Upstash can remove an unused Free database after roughly 30 days. [Upstash Redis pricing](https://upstash.com/pricing/redis) · [Quota and inactivity behaviour](https://upstash.com/docs/redis/help/faq)
+
+## Railway setup
+
 Run the Next.js web app on Vercel Hobby, the Express API and BullMQ worker in **one Railway service**, PostgreSQL on Neon Free, and Redis on a private Railway service. Use the generated domains. Cloud provisioning and billing changes are separate from the repository setup.
 
 ## Platform compatibility

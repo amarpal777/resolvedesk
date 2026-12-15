@@ -19,10 +19,15 @@ export function makeApp(db: Database, config: AuthConfig & { origin: string },
   if (config.trustProxy) app.set('trust proxy', config.trustProxy);
   app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: config.secure ? [] : null } } }));
   app.use(cors({ origin: config.origin, credentials: true }), cookieParser());
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
+  if (config.publicDemo) {
+    app.use('/api', rateLimit({ limit: 360, windowMs: 60_000, keyGenerator: () => 'public-demo',
+      standardHeaders: 'draft-8', legacyHeaders: false,
+      message: { error: 'The public demo is busy. Try again shortly.' } }));
+  }
   app.use('/api', rateLimit({ limit: 360, windowMs: 60_000,
     validate: { xForwardedForHeader: Boolean(config.trustProxy) }, standardHeaders: 'draft-8', legacyHeaders: false,
     message: { error: 'Too many requests. Try again shortly.' } }));
-  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/api/openapi.json', (_req, res) => res.json(spec));
   const swaggerOptions = { customSiteTitle: 'ResolveDesk API' };
   const swaggerPage = swagger.generateHTML(spec, swaggerOptions).replaceAll('="./', '="/api/docs/');
