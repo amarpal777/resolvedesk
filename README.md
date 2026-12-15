@@ -2,6 +2,8 @@
 
 ResolveDesk is an IT service desk for handling employee requests, support queues, and incident follow-up. It combines a Next.js workspace with an Express REST API, PostgreSQL, and scheduled SLA escalation.
 
+**[Open the live ResolveDesk demo](https://resolvedesk-amarpal777.vercel.app/)** and select **Explore read-only demo** to browse fictional tickets and knowledge articles. If the backend is asleep, the first visit may take about a minute.
+
 ## What you can do
 
 | Role | Workspace permissions |
